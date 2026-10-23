@@ -19,6 +19,9 @@ export interface Account {
   lastLoginAt?: string;
   /** SSO identities ("google:<sub>", "microsoft:<sub>") proven by an emailed code on first use. */
   identities?: string[];
+  /** scrypt hash ("salt:hash", both hex) of an optional password, set once the account exists,
+   * so later sign-ins don't need a fresh emailed code — the browser can also remember it. */
+  passwordHash?: string;
 }
 
 const KEY = "accounts";
@@ -115,6 +118,29 @@ export async function inviteAccount(email: string, role: Role, invitedBy: string
   accounts.push(account);
   await writeJson(KEY, accounts);
   return account;
+}
+
+const scrypt = (password: string, salt: string) =>
+  new Promise<Buffer>((resolve, reject) =>
+    crypto.scrypt(password, salt, 64, (err, derived) => (err ? reject(err) : resolve(derived)))
+  );
+
+export async function setPassword(email: string, password: string): Promise<void> {
+  const accounts = await load();
+  const account = accounts.find((a) => a.email === email);
+  if (!account) throw new Error("No such account.");
+  const salt = crypto.randomBytes(16).toString("hex");
+  account.passwordHash = `${salt}:${(await scrypt(password, salt)).toString("hex")}`;
+  await writeJson(KEY, accounts);
+}
+
+export async function verifyPassword(email: string, password: string): Promise<Account | null> {
+  const account = await getAccount(email);
+  if (!account?.passwordHash) return null;
+  const [salt, hash] = account.passwordHash.split(":");
+  const a = await scrypt(password, salt);
+  const b = Buffer.from(hash, "hex");
+  return a.length === b.length && crypto.timingSafeEqual(a, b) ? account : null;
 }
 
 export async function removeAccount(email: string, workspace: string): Promise<void> {

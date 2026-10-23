@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 /** Every /api route and the /app workspace require a signed-in session. Only the sign-in
  * endpoints and the Vercel cron (which checks its own CRON_SECRET) are public.
  * Edge runtime: verifies the same HMAC-SHA256 token as src/lib/session.ts via Web Crypto. */
-const PUBLIC_API = ["/api/auth/otp/", "/api/auth/sso/", "/api/auth/logout", "/api/cron/"];
+const PUBLIC_API = ["/api/auth/otp/", "/api/auth/sso/", "/api/auth/login", "/api/auth/logout", "/api/cron/"];
 
 async function validSession(token: string | undefined): Promise<boolean> {
   const secret = process.env.SESSION_SECRET;

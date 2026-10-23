@@ -8,7 +8,7 @@ import { ArrowLeft, Mail, ShieldCheck } from "lucide-react";
 import { Logo } from "@/components/IntelligenceLayer";
 import { Button, Field, codeInputCls, inputCls } from "@/components/ui";
 
-type Step = "email" | "code" | "name";
+type Step = "email" | "code" | "name" | "password";
 export type ProviderId = "google" | "microsoft";
 
 const ERRORS: Record<string, string> = {
@@ -38,6 +38,8 @@ export default function SignIn({ providers }: { providers: ProviderId[] }) {
   const [email, setEmail] = useState(params.get("email") ?? "");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState<string | null>(ERRORS[params.get("error") ?? ""] ?? null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -80,7 +82,14 @@ export default function SignIn({ providers }: { providers: ProviderId[] }) {
 
   const saveName = () =>
     run(async () => {
-      await post("/api/auth/me", { name }, "PATCH");
+      await post("/api/auth/me", { name, password: newPassword }, "PATCH");
+      router.replace(next);
+      router.refresh();
+    });
+
+  const loginWithPassword = () =>
+    run(async () => {
+      await post("/api/auth/login", { email, password });
       router.replace(next);
       router.refresh();
     });
@@ -89,6 +98,7 @@ export default function SignIn({ providers }: { providers: ProviderId[] }) {
     e.preventDefault();
     if (step === "email") sendCode();
     else if (step === "code") verify();
+    else if (step === "password") loginWithPassword();
     else saveName();
   }
 
@@ -147,6 +157,42 @@ export default function SignIn({ providers }: { providers: ProviderId[] }) {
                   <Button type="submit" variant="primary" icon={Mail} loading={loading} disabled={!email.includes("@")} className="mt-5 h-10 w-full">
                     Continue with email
                   </Button>
+                  <button type="button" onClick={() => setStep("password")} className="mt-4 w-full text-center text-sm font-medium text-accent">
+                    Sign in with a password instead
+                  </button>
+                </>
+              )}
+
+              {step === "password" && (
+                <>
+                  <button type="button" onClick={() => setStep("email")} className="mb-6 flex items-center gap-1.5 text-sm text-muted hover:text-fg">
+                    <ArrowLeft size={14} /> Use a sign-in code instead
+                  </button>
+                  <h1 className="text-page-title">Sign in with a password</h1>
+                  <p className="mt-2 text-sm text-muted">Only works once you've set a password on this account.</p>
+                  <Field label="Email" className="mt-8">
+                    <input
+                      autoFocus
+                      type="email"
+                      autoComplete="username"
+                      placeholder="you@company.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className={inputCls}
+                    />
+                  </Field>
+                  <Field label="Password" className="mt-4">
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className={inputCls}
+                    />
+                  </Field>
+                  <Button type="submit" variant="primary" loading={loading} disabled={!email.includes("@") || !password} className="mt-5 h-10 w-full">
+                    Sign in
+                  </Button>
                 </>
               )}
 
@@ -204,7 +250,23 @@ export default function SignIn({ providers }: { providers: ProviderId[] }) {
                   <Field label="Your name" className="mt-8">
                     <input autoFocus autoComplete="name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
                   </Field>
-                  <Button type="submit" variant="primary" loading={loading} disabled={!name.trim()} className="mt-5 h-10 w-full">
+                  <Field label="Set a password (optional)" className="mt-4">
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="8+ characters — lets you skip the emailed code next time"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className={inputCls}
+                    />
+                  </Field>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    loading={loading}
+                    disabled={!name.trim() || (newPassword.length > 0 && newPassword.length < 8)}
+                    className="mt-5 h-10 w-full"
+                  >
                     Open my workspace
                   </Button>
                 </>
