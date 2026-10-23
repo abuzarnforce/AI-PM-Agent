@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, LogOut, UserPlus, Users, UserRound } from "lucide-react";
+import { X, LogOut, UserPlus, Users, UserRound, KeyRound } from "lucide-react";
 import { Badge, Button, inputCls } from "./ui";
 
 interface Me {
   name: string;
   email: string;
   role: "admin" | "member";
+  hasPassword: boolean;
 }
 interface Person extends Me {
   status: "invited" | "active";
@@ -27,6 +28,7 @@ export default function AccountModal({ onClose, onRenamed }: { onClose: () => vo
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
   const [people, setPeople] = useState<Person[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"member" | "admin">("member");
@@ -60,6 +62,14 @@ export default function AccountModal({ onClose, onRenamed }: { onClose: () => vo
       setMe(d);
       onRenamed?.(d.username);
       return "Name updated.";
+    });
+
+  const savePassword = () =>
+    act("password", async () => {
+      const d = await call("/api/auth/me", "PATCH", { password });
+      setMe(d);
+      setPassword("");
+      return me?.hasPassword ? "Password changed." : "Password set. You can now sign in with it.";
     });
 
   const invite = () =>
@@ -136,7 +146,31 @@ export default function AccountModal({ onClose, onRenamed }: { onClose: () => vo
                 Save
               </Button>
             </div>
-            <p className="mt-2 text-xs text-subtle">You sign in with a one-time code sent to your email — there's no password to manage.</p>
+          </section>
+
+          <section className="mb-6">
+            <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-fg/70">
+              <KeyRound size={14} /> Password
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                aria-label="New password"
+                autoComplete="new-password"
+                placeholder={me?.hasPassword ? "New password" : "8+ characters — lets you skip the emailed code"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={inputCls}
+              />
+              <Button onClick={savePassword} loading={busy === "password"} disabled={password.length < 8}>
+                {me?.hasPassword ? "Change" : "Set"}
+              </Button>
+            </div>
+            <p className="mt-2 text-xs text-subtle">
+              {me?.hasPassword
+                ? "You can sign in with this instead of an emailed code."
+                : "You still sign in with a one-time code unless you set a password here."}
+            </p>
           </section>
 
           {isAdmin && (
