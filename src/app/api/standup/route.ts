@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { searchIssues, type JiraIssue } from "@/lib/jira";
 import { isJiraConfigured } from "@/lib/config";
-import { listTeam, listUpdates, listFollowUps, listBlockers } from "@/lib/standup";
+import { listTeam, listUpdates, listFollowUps, listBlockers, listNotes } from "@/lib/standup";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -10,11 +10,12 @@ function todayIso() {
 export async function GET(req: NextRequest) {
   const date = req.nextUrl.searchParams.get("date") || todayIso();
 
-  const [team, updates, followups, blockers] = await Promise.all([
+  const [team, updates, followups, blockers, notes] = await Promise.all([
     listTeam(),
     listUpdates(date),
     listFollowUps(),
     listBlockers(),
+    listNotes(date),
   ]);
 
   // One batched Jira call for the whole team instead of one per member (see
@@ -55,5 +56,5 @@ export async function GET(req: NextRequest) {
     absent: absentCount,
   };
 
-  return NextResponse.json({ date, team, updates, followups, blockers, jiraByMember, jiraError, kpis });
+  return NextResponse.json({ date, team, updates, notes, followups, blockers, jiraByMember, jiraError, kpis });
 }

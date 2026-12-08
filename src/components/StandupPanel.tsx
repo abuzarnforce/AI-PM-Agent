@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Sparkles, Trash2, UserPlus, Users } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, FileAudio, Pencil, Plus, Sparkles, Trash2, UserPlus, Users } from "lucide-react";
 import { useJiraBaseUrl, linkifyTicketKeys } from "@/lib/useJiraBaseUrl";
 import { logActivity } from "@/lib/activity";
-import type { Blocker, Confidence, FollowUp, TeamMember } from "@/lib/standup";
+import type { Blocker, Confidence, FollowUp, StandupNote, TeamMember } from "@/lib/standup";
 import { Badge, Button, EmptyState, ErrorState, Field, PageHeader, Section, SourceChip, Tabs, WorkingState, inputCls, type Tone } from "./ui";
+import { CallSummaryImport, DayNotes, StandupHistory } from "./StandupCallSummary";
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -27,6 +28,7 @@ interface StandupData {
   date: string;
   team: TeamMember[];
   updates: any[];
+  notes: StandupNote[];
   followups: FollowUp[];
   blockers: Blocker[];
   jiraByMember: Record<string, any[]>;
@@ -39,7 +41,9 @@ export default function StandupPanel() {
   const [data, setData] = useState<StandupData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<"team" | "followups" | "blockers">("team");
+  const [view, setView] = useState<"team" | "history" | "followups" | "blockers">("team");
+  // Only one person's card is open at a time; kept here so it survives reloads after a save.
+  const [openMemberId, setOpenMemberId] = useState<string | null>(null);
   const jiraBaseUrl = useJiraBaseUrl();
 
   async function load() {
@@ -92,6 +96,7 @@ export default function StandupPanel() {
             onChange={setView}
             tabs={[
               { id: "team", label: "Team" },
+              { id: "history", label: "History" },
               { id: "followups", label: `Follow-ups${data.followups.length ? ` (${data.followups.length})` : ""}` },
               { id: "blockers", label: `Blockers${data.blockers.length ? ` (${data.blockers.length})` : ""}` },
             ]}
@@ -131,7 +136,25 @@ export default function StandupPanel() {
 
           <AiSummary date={date} data={data} />
 
-          {view === "team" && <TeamView date={date} data={data} jiraBaseUrl={jiraBaseUrl} onReload={load} />}
+          {view === "team" && (
+            <TeamView
+              date={date}
+              data={data}
+              jiraBaseUrl={jiraBaseUrl}
+              onReload={load}
+              openMemberId={openMemberId}
+              onToggleMember={(id) => setOpenMemberId((cur) => (cur === id ? null : id))}
+            />
+          )}
+          {view === "history" && (
+            <StandupHistory
+              jiraBaseUrl={jiraBaseUrl}
+              onOpenDate={(d) => {
+                setDate(d);
+                setView("team");
+              }}
+            />
+          )}
           {view === "followups" && <FollowUpsView data={data} jiraBaseUrl={jiraBaseUrl} onReload={load} />}
           {view === "blockers" && <BlockersView data={data} jiraBaseUrl={jiraBaseUrl} onReload={load} />}
         </>
@@ -202,8 +225,23 @@ function AiSummary({ date, data }: { date: string; data: StandupData }) {
 
 /* -------------------------------------------------------------- Team */
 
-function TeamView({ date, data, jiraBaseUrl, onReload }: { date: string; data: StandupData; jiraBaseUrl: string | null; onReload: () => void }) {
+function TeamView({
+  date,
+  data,
+  jiraBaseUrl,
+  onReload,
+  openMemberId,
+  onToggleMember,
+}: {
+  date: string;
+  data: StandupData;
+  jiraBaseUrl: string | null;
+  onReload: () => void;
+  openMemberId: string | null;
+  onToggleMember: (id: string) => void;
+}) {
   const [addingMember, setAddingMember] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   if (data.team.length === 0 && !addingMember) {
     return (
@@ -224,8 +262,33 @@ function TeamView({ date, data, jiraBaseUrl, onReload }: { date: string; data: S
   const absent = data.team.filter((m) => data.updates.find((u) => u.memberId === m.id)?.present === false);
 
   return (
-    <Section title="Today's Standup" action={<Button size="sm" icon={UserPlus} onClick={() => setAddingMember((v) => !v)}>Add member</Button>}>
+    <Section
+      title="Today's Standup"
+      description="Click a name to see that person's Jira tickets and update."
+      action={
+        <div className="flex gap-2">
+          <Button size="sm" variant="primary" icon={FileAudio} onClick={() => setImporting((v) => !v)}>
+            Add from call summary
+          </Button>
+          <Button size="sm" icon={UserPlus} onClick={() => setAddingMember((v) => !v)}>
+            Add member
+          </Button>
+        </div>
+      }
+    >
       {addingMember && <AddMemberForm onDone={() => { setAddingMember(false); onReload(); }} />}
+      {importing && (
+        <CallSummaryImport
+          date={date}
+          team={data.team}
+          onClose={() => setImporting(false)}
+          onSaved={() => {
+            setImporting(false);
+            onReload();
+          }}
+        />
+      )}
+      <DayNotes notes={data.notes ?? []} team={data.team} onReload={onReload} />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg border border-border bg-panel p-3">
@@ -260,6 +323,8 @@ function TeamView({ date, data, jiraBaseUrl, onReload }: { date: string; data: S
             issues={data.jiraByMember[member.id] ?? []}
             jiraBaseUrl={jiraBaseUrl}
             onReload={onReload}
+            open={openMemberId === member.id}
+            onToggle={() => onToggleMember(member.id)}
           />
         ))}
       </div>
@@ -310,6 +375,8 @@ function MemberCard({
   issues,
   jiraBaseUrl,
   onReload,
+  open,
+  onToggle,
 }: {
   date: string;
   member: TeamMember;
@@ -317,16 +384,18 @@ function MemberCard({
   issues: any[];
   jiraBaseUrl: string | null;
   onReload: () => void;
+  open: boolean;
+  onToggle: () => void;
 }) {
-  // "closed": card collapsed. "view": read-only saved update. "edit": editable form.
-  const [mode, setMode] = useState<"closed" | "view" | "edit">(update ? "closed" : "edit");
+  // Cards start collapsed; once opened, "view" shows the saved update and "edit" the form.
+  const hasText = !!(update?.yesterday || update?.today || update?.blockers);
+  const [mode, setMode] = useState<"view" | "edit">(hasText ? "view" : "edit");
   const [yesterday, setYesterday] = useState(update?.yesterday ?? "");
   const [today, setToday] = useState(update?.today ?? "");
   const [blockers, setBlockers] = useState(update?.blockers ?? "");
   const [confidence, setConfidence] = useState<Confidence>(update?.confidence ?? "on_track");
   const [saving, setSaving] = useState(false);
   const [present, setPresent] = useState(update?.present ?? true);
-  const open = mode !== "closed";
 
   async function toggleAttendance() {
     const next = !present;
@@ -368,15 +437,14 @@ function MemberCard({
   return (
     <div className="rounded-lg border border-border bg-panel">
       <div className="flex w-full items-center justify-between gap-3 px-4 py-3">
-        <button
-          onClick={() => setMode((m) => (m === "closed" ? (update ? "view" : "edit") : "closed"))}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
-        >
+        <button onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          <ChevronDown size={15} className={`shrink-0 text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fg/10 text-[12px] font-semibold uppercase">{member.name.slice(0, 1)}</span>
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{member.name}</div>
             {member.role && <div className="truncate text-xs text-muted">{member.role}</div>}
           </div>
+          {hasText && !open && <span className="ml-1 hidden text-xs text-subtle sm:inline">Update saved{update?.source === "call_summary" ? " from call" : ""}</span>}
         </button>
         <div className="flex shrink-0 items-center gap-3">
           {issues.length > 0 && <span className="text-xs text-subtle">{issues.length} Jira issue{issues.length === 1 ? "" : "s"}</span>}
@@ -386,7 +454,7 @@ function MemberCard({
           >
             {present ? "Present" : "Absent"}
           </button>
-          {update && (
+          {hasText && (
             <Badge tone={CONFIDENCE_TONE[update.confidence as Confidence]} dot>
               {CONFIDENCE_LABEL[update.confidence as Confidence]}
             </Badge>
@@ -413,7 +481,7 @@ function MemberCard({
             </div>
           )}
 
-          {mode === "view" && update ? (
+          {mode === "view" && hasText ? (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Yesterday">
@@ -427,7 +495,7 @@ function MemberCard({
                 <p className="whitespace-pre-wrap text-sm">{update.blockers || <span className="text-muted">—</span>}</p>
               </Field>
               <div className="flex items-center justify-between">
-                <span className="text-xs text-subtle">Saved</span>
+                <span className="text-xs text-subtle">{update.source === "call_summary" ? "Saved from call summary" : "Saved"}</span>
                 <Button size="sm" icon={Pencil} onClick={startEdit}>
                   Edit
                 </Button>
@@ -460,7 +528,7 @@ function MemberCard({
                 </div>
               </Field>
               <div className="flex justify-end gap-2">
-                {update && (
+                {hasText && (
                   <Button size="sm" variant="ghost" onClick={() => setMode("view")}>
                     Cancel
                   </Button>

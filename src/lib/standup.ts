@@ -21,7 +21,20 @@ export interface StandupUpdate {
   notes: string;
   relatedIssueKeys: string[];
   present: boolean; // defaults to true — absence must be marked explicitly
+  /** Where the text came from: typed in the app, or extracted from a call summary. */
+  source?: "manual" | "call_summary";
   updatedAt: string;
+}
+
+/** A pasted or uploaded call summary (e.g. from Wispr Flow), kept as the raw
+ * record behind any updates extracted from it. */
+export interface StandupNote {
+  id: string;
+  date: string; // YYYY-MM-DD
+  source: string; // e.g. "Wispr Flow"
+  text: string;
+  appliedMemberIds: string[];
+  createdAt: string;
 }
 
 export type FollowUpStatus = "Open" | "In Progress" | "Waiting" | "Completed" | "Cancelled";
@@ -64,6 +77,7 @@ const TEAM_KEY = "standup:team";
 const UPDATES_KEY = "standup:updates";
 const FOLLOWUPS_KEY = "standup:followups";
 const BLOCKERS_KEY = "standup:blockers";
+const NOTES_KEY = "standup:notes";
 
 async function load<T>(key: string): Promise<T[]> {
   return (await readJson<T[]>(key)) ?? [];
@@ -142,6 +156,26 @@ export async function setAttendance(date: string, memberId: string, present: boo
   all.push(record);
   await save(UPDATES_KEY, all);
   return record;
+}
+
+/* ------------------------------------------------------ Call summaries */
+
+export async function listNotes(date?: string): Promise<StandupNote[]> {
+  const all = await load<StandupNote>(NOTES_KEY);
+  return (date ? all.filter((n) => n.date === date) : all).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+export async function addNote(input: Omit<StandupNote, "id" | "createdAt">): Promise<StandupNote> {
+  const all = await load<StandupNote>(NOTES_KEY);
+  const record: StandupNote = { id: randomUUID(), createdAt: new Date().toISOString(), ...input };
+  all.push(record);
+  await save(NOTES_KEY, all);
+  return record;
+}
+
+export async function deleteNote(id: string): Promise<void> {
+  const all = await load<StandupNote>(NOTES_KEY);
+  await save(NOTES_KEY, all.filter((n) => n.id !== id));
 }
 
 /* -------------------------------------------------------- Follow-ups */

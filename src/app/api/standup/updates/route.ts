@@ -14,6 +14,7 @@ export async function POST(req: NextRequest) {
     notes: body.notes ?? "",
     relatedIssueKeys: body.relatedIssueKeys ?? [],
     present: body.present ?? true,
+    source: "manual",
   });
   return NextResponse.json({ update });
 }
