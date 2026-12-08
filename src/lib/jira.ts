@@ -88,6 +88,41 @@ function adfToText(adf: any): string {
   return out.trim();
 }
 
+/** A section title inside a description: a real heading, or a paragraph that is
+ * entirely bold (how this team writes "Acceptance Criteria", "Dev Notes", ...). */
+function sectionTitle(node: any): string | null {
+  if (node?.type === "heading") return adfToText(node);
+  if (node?.type !== "paragraph") return null;
+  const texts = (node.content ?? []).filter((c: any) => c.type === "text" && c.text?.trim());
+  if (!texts.length || !texts.every((c: any) => c.marks?.some((m: any) => m.type === "strong"))) return null;
+  return adfToText(node);
+}
+
+const AC_TITLE = /^\s*(acceptance criteria|acceptance criterion|ac)\s*:?\s*$/i;
+
+/** Sites without a dedicated AC field keep acceptance criteria in the description.
+ * Takes the "Acceptance Criteria" section (up to the next section title); failing
+ * that, any Gherkin Given/When/Then lines. Returns null when neither is there. */
+function acceptanceCriteriaFromDescription(adf: any): string | null {
+  const nodes: any[] = adf && typeof adf === "object" ? adf.content ?? [] : [];
+  const start = nodes.findIndex((n) => AC_TITLE.test(sectionTitle(n) ?? ""));
+  if (start !== -1) {
+    const body: any[] = [];
+    for (const n of nodes.slice(start + 1)) {
+      if (sectionTitle(n) !== null) break;
+      body.push(n);
+    }
+    const text = adfToText({ type: "doc", content: body });
+    if (text) return text;
+  }
+  const gherkin = adfToText(adf)
+    .split("\n")
+    .filter((line) => /^\s*(given|when|then|and)\b/i.test(line));
+  return gherkin.some((l) => /^\s*given\b/i.test(l)) && gherkin.some((l) => /^\s*then\b/i.test(l))
+    ? gherkin.join("\n").trim()
+    : null;
+}
+
 function mapIssue(raw: any, baseUrl: string): JiraIssue {
   const f = raw.fields ?? {};
   return {
@@ -101,7 +136,9 @@ function mapIssue(raw: any, baseUrl: string): JiraIssue {
     description: adfToText(f.description),
     storyPoints: f.customfield_10016 ?? f.storyPoints ?? null,
     epicKey: f.parent?.key ?? f.epic?.key ?? null,
-    acceptanceCriteria: f.customfield_10100 ? adfToText(f.customfield_10100) : null,
+    acceptanceCriteria:
+      (f.customfield_10100 ? adfToText(f.customfield_10100) : null) ||
+      acceptanceCriteriaFromDescription(f.description),
     labels: f.labels ?? [],
     url: `${baseUrl}/browse/${raw.key}`,
   };
