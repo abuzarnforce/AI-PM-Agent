@@ -179,7 +179,7 @@ function ConnectorPanelContent() {
     try {
       let modelToSave = geminiModel;
       if (geminiKey.startsWith("nvapi-") && (!modelToSave || modelToSave.startsWith("gemini"))) {
-        modelToSave = "meta/llama-3.2-11b-vision-instruct";
+        modelToSave = "nvidia/nemotron-3.5-lightning-30b-a3b";
         setGeminiModel(modelToSave);
       }
       await fetch("/api/connector", {
@@ -376,24 +376,24 @@ function ConnectorPanelContent() {
                     const val = e.target.value;
                     setGeminiKey(val);
                     if (val.startsWith("nvapi-") && (!geminiModel || geminiModel.startsWith("gemini"))) {
-                      setGeminiModel("meta/llama-3.2-11b-vision-instruct");
+                      setGeminiModel("nvidia/nemotron-3.5-lightning-30b-a3b");
                     }
                   }}
                   placeholder={status?.gemini.apiKeyMasked ? "Leave blank to keep current key" : "Paste your Gemini or NVIDIA NIM key"}
                   className={inputCls}
                 />
               </Field>
-              <Field label="Model" hint={isNvidia ? "e.g. meta/llama-3.2-11b-vision-instruct" : "e.g. gemini-3.6-flash or meta/llama-3.2-11b-vision-instruct"}>
+              <Field label="Model" hint={isNvidia ? "e.g. nvidia/nemotron-3.5-lightning-30b-a3b" : "e.g. gemini-3.6-flash or nvidia/nemotron-3.5-lightning-30b-a3b"}>
                 <input
                   value={geminiModel}
                   onChange={(e) => setGeminiModel(e.target.value)}
-                  placeholder={isNvidia ? "meta/llama-3.2-11b-vision-instruct" : "gemini-3.6-flash"}
+                  placeholder={isNvidia ? "nvidia/nemotron-3.5-lightning-30b-a3b" : "gemini-3.6-flash"}
                   list="gemini-model-suggestions"
                   className={inputCls}
                 />
                 <datalist id="gemini-model-suggestions">
-                  <option value="meta/llama-3.2-11b-vision-instruct" />
-                  <option value="meta/llama-3.2-90b-vision-instruct" />
+                  <option value="nvidia/nemotron-3.5-lightning-30b-a3b" />
+                  <option value="minimaxai/minimax-m3.1-flash" />
                   <option value="gemini-3.6-flash" />
                   <option value="gemini-3.8-flash" />
                 </datalist>
