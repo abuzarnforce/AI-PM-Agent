@@ -18,6 +18,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Menu,
+  UserCheck,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Tab } from "@/lib/nav";
@@ -30,6 +31,7 @@ export const NAV: { id: Tab; label: string; icon: LucideIcon; key: string; hint:
   { id: "agent", label: "AI Agent", icon: Sparkles, key: "a", hint: "Ask your product anything" },
   { id: "standup", label: "Standup", icon: CalendarCheck, key: "u", hint: "Daily team execution hub" },
   { id: "projects", label: "Projects", icon: FolderKanban, key: "p", hint: "Live delivery by project" },
+  { id: "access", label: "Access", icon: UserCheck, key: "t", hint: "Who can see a project" },
   { id: "roadmap", label: "Roadmap", icon: Map, key: "r", hint: "Product strategy and planning" },
   { id: "health", label: "Health", icon: HeartPulse, key: "e", hint: "Epic, sprint and QA health" },
   { id: "studio", label: "Studio", icon: PenTool, key: "s", hint: "Stories, PRDs, BRDs" },

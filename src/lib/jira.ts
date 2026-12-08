@@ -288,3 +288,159 @@ export async function updateIssue(key: string, fields: Record<string, unknown>):
     body: JSON.stringify({ fields }),
   });
 }
+
+/* ------------------------------------------------------------ Project access */
+
+export interface AccessGrant {
+  /** role | licence (any user with a product licence) | group | user | anyone (anonymous) | other */
+  kind: "role" | "licence" | "group" | "user" | "anyone" | "other";
+  label: string;
+}
+
+export interface AccessPerson {
+  accountId: string;
+  name: string;
+  email: string | null;
+  active: boolean;
+  canBrowse: boolean;
+  roles: string[];
+  /** Why they can see the project: their roles, or the licence-wide grant. */
+  via: string;
+}
+
+export interface ProjectAccess {
+  project: { key: string; name: string; url: string };
+  permissionScheme: string | null;
+  browseGrants: AccessGrant[];
+  /** Anyone with a Jira product licence can open the project, role or not. */
+  openToAllLicensed: boolean;
+  /** Anonymous (not logged in) users can open the project. */
+  openToAnonymous: boolean;
+  people: AccessPerson[];
+  apps: string[];
+  roleGroups: { role: string; group: string }[];
+  /** Customer / portal-only accounts on the site: end users in a service-desk sense. */
+  customerAccounts: number | null;
+  licences: { key: string; name: string; userCount: number }[] | null;
+  fetchedAt: string;
+}
+
+/** Offset-paged endpoints that return a bare array (user searches). */
+async function jiraPagedArray(path: string, pageSize = 100, max = 2000): Promise<any[]> {
+  const out: any[] = [];
+  const sep = path.includes("?") ? "&" : "?";
+  for (let start = 0; start < max; start += pageSize) {
+    const page = await jiraFetch(`${path}${sep}startAt=${start}&maxResults=${pageSize}`);
+    if (!Array.isArray(page)) break;
+    out.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return out;
+}
+
+function describeGrant(holder: any): AccessGrant {
+  const h = holder ?? {};
+  if (h.type === "projectRole") return { kind: "role", label: h.projectRole?.name ?? h.parameter ?? "Project role" };
+  if (h.type === "applicationRole")
+    return { kind: "licence", label: h.parameter ? `Licensed users of ${h.parameter}` : "Any user with a Jira licence" };
+  if (h.type === "group") return { kind: "group", label: h.group?.name ?? h.parameter ?? "Group" };
+  if (h.type === "user") return { kind: "user", label: h.user?.displayName ?? "User" };
+  if (h.type === "anyone") return { kind: "anyone", label: "Anyone, including anonymous visitors" };
+  return { kind: "other", label: `${h.type ?? "Unknown"}${h.parameter ? `: ${h.parameter}` : ""}` };
+}
+
+/** Who can see a project and why: the permission scheme's Browse Projects grants,
+ * the project's role members, and every user Jira says can browse it. Read-only. */
+export async function getProjectAccess(projectKey: string): Promise<ProjectAccess> {
+  const key = encodeURIComponent(projectKey);
+  const { baseUrl } = await getJiraConfig();
+  const project = await jiraFetch(`/rest/api/3/project/${key}`);
+
+  const [scheme, roleLinks, browseUsers, siteUsers, appRoles] = await Promise.all([
+    jiraFetch(`/rest/api/3/project/${key}/permissionscheme?expand=permissions,user,group,projectRole`).catch(() => null),
+    jiraFetch(`/rest/api/3/project/${key}/role`),
+    jiraPagedArray(`/rest/api/3/user/permission/search?projectKey=${key}&permissions=BROWSE_PROJECTS`),
+    // Site-wide lists need broader rights; the page still works without them.
+    jiraPagedArray(`/rest/api/3/users/search`).catch(() => null),
+    jiraFetch(`/rest/api/3/applicationrole`).catch(() => null),
+  ]);
+
+  const browseGrants: AccessGrant[] = (scheme?.permissions ?? [])
+    .filter((g: any) => g.permission === "BROWSE_PROJECTS")
+    .map((g: any) => describeGrant(g.holder));
+
+  const roles = await Promise.all(
+    Object.entries(roleLinks ?? {}).map(async ([name, url]) => {
+      const id = String(url).split("/").pop();
+      const role = await jiraFetch(`/rest/api/3/project/${key}/role/${id}`);
+      return { name, actors: (role?.actors ?? []) as any[] };
+    })
+  );
+
+  const rolesOf = new Map<string, string[]>();
+  const roleUserNames = new Map<string, string>();
+  const roleGroups: { role: string; group: string }[] = [];
+  for (const r of roles) {
+    for (const a of r.actors) {
+      const id = a.actorUser?.accountId;
+      if (id) {
+        rolesOf.set(id, [...(rolesOf.get(id) ?? []), r.name]);
+        roleUserNames.set(id, a.displayName ?? "");
+      } else if (a.actorGroup) {
+        roleGroups.push({ role: r.name, group: a.actorGroup.displayName ?? a.actorGroup.name ?? "Group" });
+      }
+    }
+  }
+
+  const site = new Map<string, any>((siteUsers ?? []).map((u: any) => [u.accountId, u]));
+  const openToAllLicensed = browseGrants.some((g) => g.kind === "licence");
+  const openToAnonymous = browseGrants.some((g) => g.kind === "anyone");
+
+  const people = new Map<string, AccessPerson>();
+  const apps: string[] = [];
+  for (const u of browseUsers) {
+    if (u.accountType === "app") {
+      apps.push(u.displayName);
+      continue;
+    }
+    const r = rolesOf.get(u.accountId) ?? [];
+    people.set(u.accountId, {
+      accountId: u.accountId,
+      name: u.displayName,
+      email: u.emailAddress || null,
+      active: u.active !== false,
+      canBrowse: true,
+      roles: r,
+      via: r.length ? r.join(", ") : openToAllLicensed ? "Jira licence (no role)" : "Group or direct grant",
+    });
+  }
+  // Role members Jira didn't list as able to browse: usually deactivated accounts.
+  for (const [id, r] of rolesOf) {
+    if (people.has(id)) continue;
+    const u = site.get(id);
+    if (u?.accountType === "app") continue;
+    people.set(id, {
+      accountId: id,
+      name: u?.displayName ?? roleUserNames.get(id) ?? id,
+      email: u?.emailAddress || null,
+      active: u ? u.active !== false : false,
+      canBrowse: false,
+      roles: r,
+      via: r.join(", "),
+    });
+  }
+
+  return {
+    project: { key: project.key, name: project.name, url: `${baseUrl}/browse/${project.key}` },
+    permissionScheme: scheme?.name ?? null,
+    browseGrants,
+    openToAllLicensed,
+    openToAnonymous,
+    people: [...people.values()].sort((a, b) => Number(b.canBrowse) - Number(a.canBrowse) || a.name.localeCompare(b.name)),
+    apps: apps.sort((a, b) => a.localeCompare(b)),
+    roleGroups,
+    customerAccounts: siteUsers ? siteUsers.filter((u: any) => u.accountType === "customer").length : null,
+    licences: Array.isArray(appRoles) ? appRoles.map((a: any) => ({ key: a.key, name: a.name, userCount: a.userCount ?? 0 })) : null,
+    fetchedAt: new Date().toISOString(),
+  };
+}

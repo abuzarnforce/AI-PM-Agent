@@ -16,6 +16,7 @@ import StudioPanel from "@/components/StudioPanel";
 import DashboardsPanel from "@/components/DashboardsPanel";
 import RoadmapPanel from "@/components/RoadmapPanel";
 import ActivityPanel from "@/components/ActivityPanel";
+import AccessPanel from "@/components/AccessPanel";
 import { NavContext, type NavIntent, type Tab } from "@/lib/nav";
 
 const PANELS: Record<Tab, () => JSX.Element> = {
@@ -23,6 +24,7 @@ const PANELS: Record<Tab, () => JSX.Element> = {
   agent: () => <ChatPanel />,
   standup: () => <StandupPanel />,
   projects: () => <DashboardsPanel />,
+  access: () => <AccessPanel />,
   roadmap: () => <RoadmapPanel />,
   health: () => <HealthCheckPanel />,
   studio: () => <StudioPanel />,
