@@ -132,7 +132,13 @@ export async function searchIssues(jql: string, maxResults = 50): Promise<JiraIs
       body: JSON.stringify({
         jql,
         maxResults,
-        fields: ["summary", "status", "issuetype", "assignee", "updated", "created", "description", "labels", "parent"],
+        // mapIssue reads story points (customfield_10016) and acceptance criteria
+        // (customfield_10100); without them here every searched story looks
+        // unestimated and missing AC in health checks.
+        fields: [
+          "summary", "status", "issuetype", "assignee", "updated", "created", "description", "labels", "parent",
+          "customfield_10016", "customfield_10100",
+        ],
       }),
     }),
     getJiraConfig(),
